@@ -134,7 +134,8 @@ class Store(Base):
     )
 
     deals: Mapped[list["Deal"]] = relationship(back_populates="store")
-
+    # ADDED: synthetic-only ground truth (legitimate, high_dispute, fraud). Remove before real data.
+    synthetic_profile: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
 class Deal(Base):
     __tablename__ = "deals"

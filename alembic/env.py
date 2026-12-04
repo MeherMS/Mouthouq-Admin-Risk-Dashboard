@@ -6,7 +6,7 @@ from sqlalchemy import engine_from_config, pool
 from app.config import DATABASE_URL
 from app.db import Base
 import app.models  # noqa: F401  (registers all tables on Base.metadata)
-
+import app.lifecycle.models  # noqa: F401  (registers lifecycle tables)
 config = context.config
 config.set_main_option("sqlalchemy.url", DATABASE_URL.replace("%", "%%"))
 

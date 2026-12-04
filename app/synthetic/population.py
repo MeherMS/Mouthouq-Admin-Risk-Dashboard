@@ -22,7 +22,12 @@ RESET_ORDER = ["shipment_predictions","shipments","payment_events", "transaction
 # Offset for the customer city stream. A separate seed means adding city
 # does not change any existing draw (names, IDs, phones, profiles, stores).
 CITY_SEED_OFFSET = 3
-
+# Store profile names used in the database. The lifecycle generator expects "fraud".
+STORE_PROFILE_DB_NAMES = {
+    "legitimate": "legitimate",
+    "high_dispute": "high_dispute",
+    "fraud_store": "fraud",
+}
 
 def _unique_ints(rng: np.random.Generator, n: int, low: int, high: int) -> list[int]:
     """Draw n distinct integers in [low, high) without building the full range in memory."""
@@ -158,6 +163,7 @@ def insert_stores(session: Session, df: pd.DataFrame) -> pd.DataFrame:
             city=row.city,
             created_at=row.created_at.to_pydatetime(),
             account_status=AccountStatus.ACTIVE,
+            synthetic_profile=STORE_PROFILE_DB_NAMES[row.profile],
         )
         for row in df.itertuples(index=False)
     ]
