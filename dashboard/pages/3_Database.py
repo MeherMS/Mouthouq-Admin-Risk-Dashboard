@@ -59,6 +59,7 @@ def build_dot(data):
 
 
 st.title("Database Guide")
+
 st.caption(
     "A plain-language map of what data we store, how the tables connect, "
     "and what the numbers show. This page is read-only."
@@ -75,6 +76,7 @@ api_key = _api_key()
 
 try:
     data = load_overview(base_url, api_key)
+    
 except requests.RequestException as exc:
     st.error(f"Could not load the database overview from the API: {exc}")
     st.stop()
@@ -134,7 +136,19 @@ st.write(
 )
 for s in data["statistics"]:
     st.subheader(s["title"])
-    df = pd.DataFrame(s["rows"]).set_index("label")
+    rows = s.get("rows") or []
+    if not rows:
+        st.info(
+            "No records yet for this statistic. The table is empty, "
+            "so there is nothing to count."
+        )
+        continue
+    df = pd.DataFrame(rows)
+    if "label" not in df.columns:
+        st.warning(f"Unexpected columns from the API: {list(df.columns)}")
+        st.dataframe(df, hide_index=True, use_container_width=True)
+        continue
+    df = df.set_index("label")
     left, right = st.columns([2, 3])
     with left:
         st.dataframe(df, use_container_width=True)
