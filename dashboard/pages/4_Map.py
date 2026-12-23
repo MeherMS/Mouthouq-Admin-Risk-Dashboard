@@ -5,22 +5,26 @@ import streamlit as st
 from api_client import ApiError, get
 from common import render_sidebar
 from config import BAND_COLORS
+from i18n import t, t_optional
+from theme import header, notice, section
 
 GRAY = "#9e9e9e"
-ENTITY_LABELS = {"customer": "Customers", "store": "Stores"}
-COLOR_LABELS = {"fraud_band": "Fraud band", "default_band": "Default band"}
+ENTITY_OPTIONS = ["customer", "store"]
+COLOR_OPTIONS = ["fraud_band", "default_band"]
 BAND_ORDER = [
-    ("high", "High"),
-    ("medium", "Medium"),
-    ("low", "Low"),
-    (None, "Unscored"),
+    ("high", "high"),
+    ("medium", "medium"),
+    ("low", "low"),
+    (None, "unscored"),
 ]
 
+st.set_page_config(page_title=t("page.map"), layout="wide")
 render_sidebar()
-st.title("Map")
-st.caption(
-    "Positions are city centers with a small offset, not home or store addresses. "
-    "All data is synthetic."
+
+header(
+    t("page.map"),
+    subtitle=t("map.caption"),
+    eyebrow=t("app.title"),
 )
 
 
@@ -34,29 +38,44 @@ def load_flows() -> dict:
     return get("/map/shipment-flows")
 
 
+def entity_label(value: str) -> str:
+    return t("map.legend_customers") if value == "customer" else t("map.legend_stores")
+
+
+def color_label(value: str) -> str:
+    return t("map.color_fraud") if value == "fraud_band" else t("map.color_default")
+
+
+def band_text(band: str | None) -> str:
+    """Translated band name. Unscored values show the unscored label."""
+    if band is None:
+        return t("band.unscored")
+    return t_optional(f"band.{band}", band)
+
+
 def hover_text(p: dict) -> str:
-    fraud = p["fraud_band"] or "unscored"
-    default = p["default_band"] or "unscored"
-    return f"{p['city']}<br>Fraud band: {fraud}<br>Default band: {default}"
+    fraud = band_text(p["fraud_band"]) if p["fraud_band"] else t("map.hover_unscored")
+    default = band_text(p["default_band"]) if p["default_band"] else t("map.hover_unscored")
+    return f"{p['city']}<br>" + t("map.hover_city", fraud=fraud, default=default)
 
 
 controls = st.columns([1, 1, 1])
 with controls[0]:
     entity = st.radio(
-        "Show",
-        list(ENTITY_LABELS),
-        format_func=ENTITY_LABELS.get,
+        t("map.show"),
+        ENTITY_OPTIONS,
+        format_func=entity_label,
         horizontal=True,
     )
 with controls[1]:
     color_by = st.radio(
-        "Color by",
-        list(COLOR_LABELS),
-        format_func=COLOR_LABELS.get,
+        t("map.color_by"),
+        COLOR_OPTIONS,
+        format_func=color_label,
         horizontal=True,
     )
 with controls[2]:
-    show_lines = st.checkbox("Show shipment lines", value=False)
+    show_lines = st.checkbox(t("map.show_lines"), value=False)
 
 try:
     data = load_points(entity)
@@ -68,14 +87,11 @@ except ApiError as e:
 points = data["points"]
 
 if entity == "store":
-    st.info("Store risk scores are not built yet, so all stores show as unscored.")
+    notice(t("map.store_unscored"))
 
 versions = {p["model_version"] for p in points if p["model_version"]}
 if any(v.startswith("placeholder") for v in versions):
-    st.warning(
-        "These scores are placeholders. They are not model output and carry "
-        "no information about real risk."
-    )
+    st.warning(t("map.placeholder"))
 
 fig = go.Figure()
 
@@ -87,22 +103,26 @@ if show_lines:
         o = centers[f["origin_city"]]
         d = centers[f["destination_city"]]
         width = 1 + 6 * f["shipments"] / max_n
+        origin = t_optional(f"city.{f['origin_city']}", f["origin_city"])
+        destination = t_optional(f"city.{f['destination_city']}", f["destination_city"])
         fig.add_trace(go.Scattermap(
             lat=[o[0], d[0]],
             lon=[o[1], d[1]],
             mode="lines",
             line=dict(width=width, color="rgba(60,90,160,0.45)"),
-            text=(
-                f"{f['origin_city']} to {f['destination_city']}: "
-                f"{f['shipments']} shipments, "
-                f"first-attempt success {f['first_attempt_success_rate']:.1%}"
+            text=t(
+                "map.flow_hover",
+                origin=origin,
+                destination=destination,
+                n=f["shipments"],
+                rate=f"{f['first_attempt_success_rate']:.1%}",
             ),
             hoverinfo="text",
             showlegend=False,
         ))
 
 # Entity points, colored by the selected band.
-for band, label in BAND_ORDER:
+for band, band_key in BAND_ORDER:
     subset = [p for p in points if p[color_by] == band]
     if not subset:
         continue
@@ -115,7 +135,7 @@ for band, label in BAND_ORDER:
             color=BAND_COLORS.get(band, GRAY),
             opacity=0.7,
         ),
-        name=f"{label} ({len(subset)})",
+        name=f"{t(f'band.{band_key}')} ({len(subset)})",
         text=[hover_text(p) for p in subset],
         hoverinfo="text",
     ))
@@ -132,23 +152,23 @@ fig.update_layout(
 )
 st.plotly_chart(fig, use_container_width=True)
 
-st.subheader("Same-city shipments")
-st.caption(
-    "Shipments whose origin and destination are the same city. "
-    "These are not drawn as lines."
-)
+section(t("map.same_city_title"))
+st.caption(t("map.same_city_caption"))
 if flows["same_city"]:
     same = pd.DataFrame(flows["same_city"])[[
         "origin_city", "shipments", "delivered", "first_attempt_success_rate",
     ]].rename(columns={
-        "origin_city": "City",
-        "shipments": "Shipments",
-        "delivered": "Delivered",
-        "first_attempt_success_rate": "First-attempt success",
+        "origin_city": t("map.col_city"),
+        "shipments": t("map.col_shipments"),
+        "delivered": t("map.col_delivered"),
+        "first_attempt_success_rate": t("map.col_first_attempt"),
     })
-    same["First-attempt success"] = same["First-attempt success"].map(
+    same[t("map.col_city")] = same[t("map.col_city")].map(
+        lambda c: t_optional(f"city.{c}", c)
+    )
+    same[t("map.col_first_attempt")] = same[t("map.col_first_attempt")].map(
         lambda x: f"{x:.1%}"
     )
     st.dataframe(same, hide_index=True, use_container_width=True)
 else:
-    st.write("No same-city shipments.")
+    st.write(t("map.same_city_none"))

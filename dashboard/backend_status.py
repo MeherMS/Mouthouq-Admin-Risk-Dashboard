@@ -4,6 +4,7 @@ import requests
 import streamlit as st
 
 from config import API_BASE_URL
+from i18n import t
 
 
 def wait_for_backend(max_wait_seconds=90):
@@ -25,13 +26,8 @@ def wait_for_backend(max_wait_seconds=90):
             pass
 
         elapsed = int(time.time() - start)
-        placeholder.info(
-            f"Please wait a moment. We're on a free hosting plan, so the backend "
-            f"may take up to a minute to wake up. ({elapsed}s)"
-        )
+        placeholder.info(t("backend.wait", elapsed=elapsed))
         time.sleep(3)
 
-    placeholder.error(
-        "The backend is not responding yet. Please wait a minute and refresh the page."
-    )
+    placeholder.error(t("backend.not_responding"))
     st.stop()

@@ -3,63 +3,58 @@ import streamlit as st
 
 import api_client
 from api_client import ApiError
-from common import render_sidebar
-from theme import header, notice, section, style_figure
+from common import fmt_money, render_sidebar
+from i18n import t, t_optional
+from theme import header, notice, section
 
-st.set_page_config(page_title="Warnings", layout="wide")
+st.set_page_config(page_title=t("page.warnings"), layout="wide")
 render_sidebar()
 
 PAGE_SIZE = 50
 
-# Rule descriptions. The timing text comes from detector.py. It describes when the
-# rule fires and does not say whether the rule is good or bad.
-WARNING_INFO = {
-    "store_not_accepting": {
-        "label": "Store not accepting",
-        "timing": "Fires 2 store hours after the order, if the store has not accepted.",
-    },
-    "packing_delay": {
-        "label": "Packing delay",
-        "timing": "Fires 3 store hours after acceptance, if packing has not started.",
-    },
-    "dispatch_delay": {
-        "label": "Dispatch delay",
-        "timing": "Fires 2 hours before the store's dispatch cutoff, if packed but not dispatched.",
-    },
-    "delivery_delay": {
-        "label": "Delivery delay",
-        "timing": "Fires when the carrier's ETA is later than the promised date.",
-    },
-    "delivery_stuck": {
-        "label": "Delivery stuck",
-        "timing": "Fires after 12 carrier business hours with no movement.",
-    },
-    "rto_risk": {
-        "label": "Return risk",
-        "timing": "Fires at the first refusal or address failure, or at the second failed attempt.",
-    },
-    "refund_anomaly": {
-        "label": "Refund anomaly",
-        "timing": "Fires at a refund request when the customer made an earlier refund request in 90 days.",
-    },
-    "cancellation_abuse": {
-        "label": "Cancellation abuse",
-        "timing": "Fires at a cancellation request when the customer cancelled earlier in 30 days.",
-    },
-    "fraud_signal": {
-        "label": "Fraud signal",
-        "timing": "Fires at order time when the phone number is shared with an earlier account.",
-    },
-}
+# Warning type keys from detector.py. Labels and timing text are translated
+# with warn.type.* and warn.timing.* keys.
+WARNING_TYPES = [
+    "store_not_accepting",
+    "packing_delay",
+    "dispatch_delay",
+    "delivery_delay",
+    "delivery_stuck",
+    "rto_risk",
+    "refund_anomaly",
+    "cancellation_abuse",
+    "fraud_signal",
+]
 
-TYPE_OPTIONS = {"Any": None}
-TYPE_OPTIONS.update({info["label"]: key for key, info in WARNING_INFO.items()})
+# None means "Any". The problem filter sends "true" or "false" to the API.
+TYPE_OPTIONS = [None] + WARNING_TYPES
+PROBLEM_OPTIONS = [None, "true", "false"]
 
-PROBLEM_OPTIONS = {
-    "Any": None,
-    "Problem observed": "true",
-    "No problem observed": "false",
-}
+
+def _label(warning_type: str) -> str:
+    return t_optional(f"warn.type.{warning_type}", warning_type)
+
+
+def _timing(warning_type: str) -> str:
+    return t_optional(f"warn.timing.{warning_type}", "")
+
+
+def type_option_label(value) -> str:
+    if value is None:
+        return t("common.any")
+    return _label(value)
+
+
+def problem_option_label(value) -> str:
+    if value is None:
+        return t("common.any")
+    if value == "true":
+        return t("warn.option_problem")
+    return t("warn.option_no_problem")
+
+
+def _yes_no(value: bool) -> str:
+    return t("common.yes") if value else t("common.no")
 
 
 def _pct(value: float | None) -> str:
@@ -76,24 +71,17 @@ def _fmt_ts(value: str | None) -> str:
     return pd.to_datetime(value).strftime("%Y-%m-%d %H:%M")
 
 
-def _label(warning_type: str) -> str:
-    return WARNING_INFO.get(warning_type, {}).get("label", warning_type)
-
-
 header(
-    "Warnings",
-    subtitle="Warnings issued by the rules detector, with the outcome observed afterwards. Read-only.",
-    eyebrow="Admin Risk Dashboard",
+    t("page.warnings"),
+    subtitle=t("warn.subtitle"),
+    eyebrow=t("app.title"),
 )
 
-notice(
-    "<strong>Synthetic data.</strong> Every outcome comes from the simulator's rules. "
-    "These results are pipeline tests, not evidence of performance on real deals."
-)
+notice(t("warn.synthetic_notice"))
 
 # ---------- Summary ----------
 
-section("Summary by warning type")
+section(t("section.summary_by_type"))
 
 try:
     summary_rows = api_client.get("/warnings/summary")
@@ -101,53 +89,51 @@ except ApiError as err:
     st.error(err.message)
     st.stop()
 
+# outcome_label and actor_response come from the API in English.
 summary_df = pd.DataFrame([
     {
-        "Warning": _label(r["warning_type"]),
-        "Measured against": r["outcome_label"],
-        "Fires": r["fires"],
-        "Problems observed": r["problem_observed"],
-        "Precision": _pct(r["precision"]),
-        "Caught early": r["caught_early"],
-        "Median lead (h)": _hours(r["median_lead_hours"]),
-        "Fires when": WARNING_INFO.get(r["warning_type"], {}).get("timing", ""),
-        "Actor response": r["actor_response"],
+        t("col.warning"): _label(r["warning_type"]),
+        t("col.measured_against"): r["outcome_label"],
+        t("col.fires"): r["fires"],
+        t("col.problems_observed"): r["problem_observed"],
+        t("col.precision"): _pct(r["precision"]),
+        t("col.caught_early"): r["caught_early"],
+        t("col.median_lead"): _hours(r["median_lead_hours"]),
+        t("col.fires_when"): _timing(r["warning_type"]),
+        t("col.actor_response"): r["actor_response"],
     }
     for r in summary_rows
 ])
 
 st.dataframe(summary_df, hide_index=True, use_container_width=True)
 
-st.caption(
-    "Precision is the share of fires whose outcome was a problem. Median lead is measured "
-    "from the fire time to the problem time, for warnings that fired first."
-)
-st.caption(
-    "Store rules fire at a fixed offset from a trigger, so their lead time mostly shows that "
-    "offset. It is not evidence that the rule works. Proxy outcomes (refund, cancellation, "
-    "fraud) are indicative only. Actor response is not measured for any warning."
-)
+st.caption(t("warn.summary_caption_1"))
+st.caption(t("warn.summary_caption_2"))
 
 # ---------- List ----------
 
-section("Warning list")
+section(t("section.warning_list"))
 
 f1, f2 = st.columns(2)
-type_label = f1.selectbox("Warning type", list(TYPE_OPTIONS))
-problem_label = f2.selectbox("Problem observed", list(PROBLEM_OPTIONS))
+type_key = f1.selectbox(
+    t("warn.filter_type"), TYPE_OPTIONS, format_func=type_option_label
+)
+problem_key = f2.selectbox(
+    t("warn.filter_problem"), PROBLEM_OPTIONS, format_func=problem_option_label
+)
 
 # Reset to the first page whenever a filter changes.
-filters = (type_label, problem_label)
+filters = (type_key, problem_key)
 if st.session_state.get("warnings_filters") != filters:
     st.session_state["warnings_filters"] = filters
     st.session_state["warnings_offset"] = 0
 offset = st.session_state.get("warnings_offset", 0)
 
 params = {"limit": PAGE_SIZE, "offset": offset}
-if TYPE_OPTIONS[type_label]:
-    params["warning_type"] = TYPE_OPTIONS[type_label]
-if PROBLEM_OPTIONS[problem_label]:
-    params["problem_observed"] = PROBLEM_OPTIONS[problem_label]
+if type_key:
+    params["warning_type"] = type_key
+if problem_key:
+    params["problem_observed"] = problem_key
 
 try:
     page = api_client.get("/warnings", params=params)
@@ -162,14 +148,14 @@ if items:
     st.dataframe(
         pd.DataFrame([
             {
-                "ID": w["id"],
-                "Issued": _fmt_ts(w["issued_at_utc"]),
-                "Warning": _label(w["warning_type"]),
-                "Deal ID": w["deal_id"],
-                "Problem observed": "Yes" if w["problem_observed"] else "No",
-                "Problem at": _fmt_ts(w["problem_at_utc"]),
-                "Lead (h)": _hours(w["lead_hours"]),
-                "Reason": w["reason"],
+                t("col.id"): w["id"],
+                t("col.issued"): _fmt_ts(w["issued_at_utc"]),
+                t("col.warning"): _label(w["warning_type"]),
+                t("col.deal_id"): w["deal_id"],
+                t("col.problem_observed"): _yes_no(w["problem_observed"]),
+                t("col.problem_at"): _fmt_ts(w["problem_at_utc"]),
+                t("col.lead_h"): _hours(w["lead_hours"]),
+                t("col.reason"): w["reason"],
             }
             for w in items
         ]),
@@ -177,35 +163,45 @@ if items:
         use_container_width=True,
     )
 else:
-    st.info("No warnings match these filters.")
+    st.info(t("warn.none"))
 
 b1, b2, b3 = st.columns([1, 3, 1])
-if b1.button("Previous", disabled=offset == 0):
+if b1.button(t("pager.previous"), key="warn_prev", disabled=offset == 0):
     st.session_state["warnings_offset"] = max(0, offset - PAGE_SIZE)
     st.rerun()
 
 if total:
-    b2.caption(f"Showing {offset + 1}–{offset + len(items)} of {total:,}")
+    b2.caption(t(
+        "pager.showing",
+        start=offset + 1,
+        end=offset + len(items),
+        total=f"{total:,}",
+    ))
 else:
-    b2.caption("No results")
+    b2.caption(t("pager.no_results"))
 
-if b3.button("Next", disabled=offset + PAGE_SIZE >= total):
+if b3.button(t("pager.next"), key="warn_next", disabled=offset + PAGE_SIZE >= total):
     st.session_state["warnings_offset"] = offset + PAGE_SIZE
     st.rerun()
 
 # ---------- Detail ----------
 
-section("Warning detail")
+section(t("section.warning_detail"))
 
 if not items:
-    st.caption("Select a filter that returns warnings to see details.")
+    st.caption(t("warn.select_filter"))
     st.stop()
 
 options = {
-    f"#{w['id']} · {_label(w['warning_type'])} · deal {w['deal_id']}": w["id"]
+    t(
+        "warn.option_label",
+        id=w["id"],
+        label=_label(w["warning_type"]),
+        deal=w["deal_id"],
+    ): w["id"]
     for w in items
 }
-chosen = st.selectbox("Choose a warning from this page", list(options))
+chosen = st.selectbox(t("warn.choose"), list(options))
 warning_id = options[chosen]
 
 try:
@@ -214,30 +210,29 @@ except ApiError as err:
     st.error(err.message)
     st.stop()
 
-info = WARNING_INFO.get(w["warning_type"], {})
-
 c1, c2, c3 = st.columns(3)
-c1.metric("Warning", info.get("label", w["warning_type"]))
-c2.metric("Problem observed", "Yes" if w["problem_observed"] else "No")
-c3.metric("Lead (h)", _hours(w["lead_hours"]))
+c1.metric(t("col.warning"), _label(w["warning_type"]))
+c2.metric(t("col.problem_observed"), _yes_no(w["problem_observed"]))
+c3.metric(t("col.lead_h"), _hours(w["lead_hours"]))
 
-st.markdown(f"**When it fires:** {info.get('timing', '—')}")
-st.markdown(f"**Measured against:** {w['outcome_label']}")
-st.markdown(f"**Reason recorded:** {w['reason']}")
-st.markdown(f"**Problem time:** {_fmt_ts(w['problem_at_utc'])}")
-st.markdown(f"**Actor response:** {w['actor_response']}")
-st.markdown(f"**Recipient:** {w['recipient']}")
+st.markdown(f"**{t('detail.fires')}:** {_timing(w['warning_type'])}")
+st.markdown(f"**{t('detail.measured_against')}:** {w['outcome_label']}")
+st.markdown(f"**{t('detail.reason')}:** {w['reason']}")
+st.markdown(f"**{t('detail.problem_time')}:** {_fmt_ts(w['problem_at_utc'])}")
+st.markdown(f"**{t('detail.actor_response')}:** {w['actor_response']}")
+st.markdown(f"**{t('detail.recipient')}:** {w['recipient']}")
 
 deal = w["deal"]
-st.markdown("**Deal**")
+st.markdown(f"**{t('detail.deal')}**")
 d1, d2, d3, d4 = st.columns(4)
-d1.metric("Deal ID", f"{deal['id']:,}")
-d2.metric("Amount", f"SAR {deal['amount_sar']:,.2f}")
-d3.metric("Customer ID", f"{deal['customer_id']:,}")
-d4.metric("Store ID", f"{deal['store_id']:,}")
+d1.metric(t("col.deal_id"), f"{deal['id']:,}")
+d2.metric(t("col.amount"), fmt_money(deal["amount_sar"]))
+d3.metric(t("col.customer_id"), f"{deal['customer_id']:,}")
+d4.metric(t("col.store_id"), f"{deal['store_id']:,}")
 
-st.caption(
-    f"Created {_fmt_ts(deal['created_at_utc'])}. "
-    f"Promised {_fmt_ts(deal['promised_delivery_at_utc'])}. "
-    f"Closed {_fmt_ts(deal['closed_at_utc'])}."
-)
+st.caption(t(
+    "warn.deal_caption",
+    created=_fmt_ts(deal["created_at_utc"]),
+    promised=_fmt_ts(deal["promised_delivery_at_utc"]),
+    closed=_fmt_ts(deal["closed_at_utc"]),
+))
